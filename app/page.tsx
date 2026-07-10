@@ -2,7 +2,7 @@
 
 import { ChangeEvent, useEffect, useMemo, useRef, useState } from "react";
 
-type LocalMedia = { url: string; name: string; type: "image" | "video" };
+type LocalMedia = { url: string; name: string; type: "image" | "video"; liveUrl?: string; liveName?: string };
 type Post = { id: string; date: string; time: string; text: string; media: LocalMedia[] };
 
 const imageExt = /\.(jpe?g|png|gif|webp|avif)$/i;
@@ -36,22 +36,33 @@ function parseArchive(files: File[]) {
         .replace(/^##\s+\d{4}-\d{2}-\d{2}\s+\[[^\]]+\]\s+微博存档\s*$/gm, "")
         .replace(/<!--.*?-->/gs, "")
         .replace(/!\[[^\]]*\]\([^)]+\)/g, "")
+        .replace(/\[Live Photo[^\]]*\]\([^)]+\)/gi, "")
         .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
         .replace(/^#{1,6}\s+/gm, "")
         .trim();
       const monthPath = path.split("/").slice(0, -1).join("/");
       const media: LocalMedia[] = [];
+      const postVideos = files.filter((candidate) => videoExt.test(candidate.name) && candidate.name.includes(id));
+      const usedVideos = new Set<File>();
+
+      const mediaIndex = (filename: string) => filename.match(/_(\d+)\.[^.]+$/)?.[1] || "1";
 
       refs.forEach((ref) => {
         const clean = ref.replace(/^\.\//, "");
         const candidate = lookup.get(`${monthPath}/${clean}`) || lookup.get(`${date.slice(0, 7)}/${clean}`);
         if (candidate) {
           const url = URL.createObjectURL(candidate); mediaUrls.push(url);
-          media.push({ url, name: candidate.name, type: videoExt.test(candidate.name) ? "video" : "image" });
+          const index = mediaIndex(candidate.name);
+          const liveFile = imageExt.test(candidate.name) ? postVideos.find((video) => mediaIndex(video.name) === index) : undefined;
+          let liveUrl: string | undefined;
+          if (liveFile) {
+            liveUrl = URL.createObjectURL(liveFile); mediaUrls.push(liveUrl); usedVideos.add(liveFile);
+          }
+          media.push({ url, name: candidate.name, type: videoExt.test(candidate.name) ? "video" : "image", liveUrl, liveName: liveFile?.name });
         }
       });
 
-      files.filter((candidate) => videoExt.test(candidate.name) && candidate.name.includes(id)).forEach((candidate) => {
+      postVideos.filter((candidate) => !usedVideos.has(candidate)).forEach((candidate) => {
         const url = URL.createObjectURL(candidate); mediaUrls.push(url);
         media.push({ url, name: candidate.name, type: "video" });
       });
@@ -95,7 +106,7 @@ export default function Home() {
   const months = useMemo(() => ["全部", ...Array.from(new Set(posts.map((post) => post.date.slice(0, 7))))], [posts]);
   const filtered = useMemo(() => posts.filter((post) => (month === "全部" || post.date.startsWith(month)) && (!query || post.text.toLowerCase().includes(query.toLowerCase()))), [posts, month, query]);
   const imageCount = useMemo(() => posts.reduce((sum, post) => sum + post.media.filter((m) => m.type === "image").length, 0), [posts]);
-  const videoCount = useMemo(() => posts.reduce((sum, post) => sum + post.media.filter((m) => m.type === "video").length, 0), [posts]);
+  const videoCount = useMemo(() => posts.reduce((sum, post) => sum + post.media.filter((m) => m.type === "video" || m.liveUrl).length, 0), [posts]);
 
   return (
     <main className={`app-shell font-${fontMode}`}>
@@ -139,7 +150,7 @@ export default function Home() {
                 <div className="date-rail"><strong>{post.date.slice(8)}</strong><span>{post.date.slice(0, 7).replace("-", ".")}</span></div>
                 <div className="post-body"><div className="post-meta"><span>{post.time}</span><i>微博 #{post.id.slice(-6)}</i></div>{showArchiveTitle && <div className="archive-title">{post.date} [{name}] 微博存档</div>}<p>{post.text || "分享图片"}</p>
                   {post.media.length > 0 && <div className={`media-grid count-${Math.min(post.media.length, 6)}`}>
-                    {post.media.slice(0, 9).map((media, index) => media.type === "video" ? <video key={media.url} src={media.url} controls preload="metadata" /> : <button className="media-button" key={media.url} onClick={() => setLightbox({ items: post.media.filter((m) => m.type === "image"), index: post.media.filter((m) => m.type === "image").findIndex((m) => m.url === media.url) })}><img src={media.url} alt={`${name} 于 ${post.date} 发布的图片 ${index + 1}`} loading="lazy" />{index === 8 && post.media.length > 9 && <span className="more">+{post.media.length - 9}</span>}</button>)}
+                    {post.media.slice(0, 9).map((media, index) => media.type === "video" ? <video key={media.url} src={media.url} controls preload="metadata" /> : <button className="media-button" key={media.url} onClick={() => setLightbox({ items: post.media.filter((m) => m.type === "image"), index: post.media.filter((m) => m.type === "image").findIndex((m) => m.url === media.url) })}><img src={media.url} alt={`${name} 于 ${post.date} 发布的图片 ${index + 1}`} loading="lazy" />{media.liveUrl && <span className="live-badge" title="Live Photo"><b>◉</b> LIVE</span>}{index === 8 && post.media.length > 9 && <span className="more">+{post.media.length - 9}</span>}</button>)}
                   </div>}
                 </div>
               </article>)}
@@ -148,7 +159,7 @@ export default function Home() {
         </div>
       )}
 
-      {lightbox && <div className="lightbox" role="dialog" aria-modal="true" aria-label="图片查看器" onClick={() => setLightbox(null)}><button className="close" onClick={() => setLightbox(null)} aria-label="关闭">×</button>{lightbox.items.length > 1 && <button className="prev" aria-label="上一张" onClick={(e) => { e.stopPropagation(); setLightbox({ ...lightbox, index: (lightbox.index - 1 + lightbox.items.length) % lightbox.items.length }); }}>←</button>}<img src={lightbox.items[lightbox.index]?.url} alt="微博大图" onClick={(e) => e.stopPropagation()} />{lightbox.items.length > 1 && <button className="next" aria-label="下一张" onClick={(e) => { e.stopPropagation(); setLightbox({ ...lightbox, index: (lightbox.index + 1) % lightbox.items.length }); }}>→</button>}<div className="counter">{lightbox.index + 1} / {lightbox.items.length}</div></div>}
+      {lightbox && <div className="lightbox" role="dialog" aria-modal="true" aria-label="图片查看器" onClick={() => setLightbox(null)}><button className="close" onClick={() => setLightbox(null)} aria-label="关闭">×</button>{lightbox.items.length > 1 && <button className="prev" aria-label="上一张" onClick={(e) => { e.stopPropagation(); setLightbox({ ...lightbox, index: (lightbox.index - 1 + lightbox.items.length) % lightbox.items.length }); }}>←</button>}{lightbox.items[lightbox.index]?.liveUrl ? <video className="lightbox-live" key={lightbox.items[lightbox.index].liveUrl} src={lightbox.items[lightbox.index].liveUrl} poster={lightbox.items[lightbox.index].url} autoPlay muted loop playsInline controls onClick={(e) => e.stopPropagation()} /> : <img src={lightbox.items[lightbox.index]?.url} alt="微博大图" onClick={(e) => e.stopPropagation()} />}{lightbox.items.length > 1 && <button className="next" aria-label="下一张" onClick={(e) => { e.stopPropagation(); setLightbox({ ...lightbox, index: (lightbox.index + 1) % lightbox.items.length }); }}>→</button>}<div className="counter">{lightbox.items[lightbox.index]?.liveUrl ? "LIVE · " : ""}{lightbox.index + 1} / {lightbox.items.length}</div></div>}
     </main>
   );
 }
