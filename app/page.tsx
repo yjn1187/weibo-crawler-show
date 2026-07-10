@@ -8,6 +8,33 @@ type Post = { id: string; date: string; time: string; text: string; media: Local
 const imageExt = /\.(jpe?g|png|gif|webp|avif)$/i;
 const videoExt = /\.(mp4|mov|webm|m4v)$/i;
 
+function highlightText(text: string) {
+  return text.split(/(#[^#\n]+#|@[\w\u3400-\u9fff-]+)/g).filter(Boolean).map((part, index) => {
+    if (part.startsWith("#") && part.endsWith("#")) return <span className="topic" key={index}>{part}</span>;
+    if (part.startsWith("@")) return <span className="mention" key={index}>{part}</span>;
+    return part;
+  });
+}
+
+function RichText({ text }: { text: string }) {
+  const lines = text.split("\n");
+  const output: React.ReactNode[] = [];
+  let forwarded: string[] = [];
+  const flushForwarded = () => {
+    if (!forwarded.length) return;
+    output.push(<div className="repost-block" key={`repost-${output.length}`}>{forwarded.map((line, index) => <span key={index}>{highlightText(line)}{index < forwarded.length - 1 && <br />}</span>)}</div>);
+    forwarded = [];
+  };
+  lines.forEach((line) => {
+    const match = line.match(/^\s*>\s?(.*)$/);
+    if (match) { if (match[1].trim()) forwarded.push(match[1]); return; }
+    flushForwarded();
+    if (line.trim()) output.push(<span className="text-line" key={`line-${output.length}`}>{highlightText(line)}<br /></span>);
+  });
+  flushForwarded();
+  return <>{output}</>;
+}
+
 function parseArchive(files: File[]) {
   const lookup = new Map<string, File>();
   files.forEach((file) => {
@@ -31,7 +58,7 @@ function parseArchive(files: File[]) {
       if (!timeMatch) return;
       const id = block.match(/<!--\s*weibo_id:\s*([^\s]+)\s*-->/)?.[1] || `${date}-${timeMatch[1]}`;
       const refs = [...block.matchAll(/!\[[^\]]*\]\(([^)]+)\)/g)].map((match) => decodeURIComponent(match[1]));
-      const text = block
+      let text = block
         .replace(/^###.*$/m, "")
         .replace(/^##\s+\d{4}-\d{2}-\d{2}\s+\[[^\]]+\]\s+微博存档\s*$/gm, "")
         .replace(/<!--.*?-->/gs, "")
@@ -44,6 +71,13 @@ function parseArchive(files: File[]) {
       const media: LocalMedia[] = [];
       const postVideos = files.filter((candidate) => videoExt.test(candidate.name) && candidate.name.includes(id));
       const usedVideos = new Set<File>();
+
+      if (postVideos.length) {
+        text = text.split("\n").filter((line) => {
+          const plain = line.replace(/^\s*>\s?/, "").trim();
+          return plain !== "网页链接" && plain !== "视频" && plain !== "转发视频";
+        }).map((line) => line.replace(/[\w\u3400-\u9fff]+的(?:微博|优酷)视频\s*$/, "").trimEnd()).join("\n").replace(/\n{3,}/g, "\n\n").trim();
+      }
 
       const mediaIndex = (filename: string) => filename.match(/_(\d+)\.[^.]+$/)?.[1] || "1";
 
@@ -148,8 +182,9 @@ export default function Home() {
               <div className="feed-heading"><div><span>{month === "全部" ? "全部时光" : month}</span><h2>{filtered.length ? `${filtered.length} 个瞬间` : "没有找到相关微博"}</h2></div><span className="sort">由新到旧 ↓</span></div>
               {filtered.map((post) => <article className="post" key={`${post.id}-${post.time}`}>
                 <div className="date-rail"><strong>{post.date.slice(8)}</strong><span>{post.date.slice(0, 7).replace("-", ".")}</span></div>
-                <div className="post-body"><div className="post-meta"><span>{post.time}</span><i>微博 #{post.id.slice(-6)}</i></div>{showArchiveTitle && <div className="archive-title">{post.date} [{name}] 微博存档</div>}<p>{post.text || "分享图片"}</p>
+                <div className="post-body"><div className="post-meta"><span>{post.time}</span><i>微博 #{post.id.slice(-6)}</i></div>{showArchiveTitle && <div className="archive-title">{post.date} [{name}] 微博存档</div>}<div className="post-text">{post.text ? <RichText text={post.text} /> : "分享图片"}</div>
                   {post.media.length > 0 && <div className={`media-grid count-${Math.min(post.media.length, 6)}`}>
+                    {post.media.some((media) => media.type === "video") && <div className="video-intro"><span>▶</span> 视频</div>}
                     {post.media.slice(0, 9).map((media, index) => media.type === "video" ? <video key={media.url} src={media.url} controls preload="metadata" /> : <button className="media-button" key={media.url} onClick={() => setLightbox({ items: post.media.filter((m) => m.type === "image"), index: post.media.filter((m) => m.type === "image").findIndex((m) => m.url === media.url) })}><img src={media.url} alt={`${name} 于 ${post.date} 发布的图片 ${index + 1}`} loading="lazy" />{media.liveUrl && <span className="live-badge" title="Live Photo"><b>◉</b> LIVE</span>}{index === 8 && post.media.length > 9 && <span className="more">+{post.media.length - 9}</span>}</button>)}
                   </div>}
                 </div>
