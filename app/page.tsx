@@ -33,10 +33,11 @@ function parseArchive(files: File[]) {
       const refs = [...block.matchAll(/!\[[^\]]*\]\(([^)]+)\)/g)].map((match) => decodeURIComponent(match[1]));
       const text = block
         .replace(/^###.*$/m, "")
+        .replace(/^##\s+\d{4}-\d{2}-\d{2}\s+\[[^\]]+\]\s+微博存档\s*$/gm, "")
         .replace(/<!--.*?-->/gs, "")
         .replace(/!\[[^\]]*\]\([^)]+\)/g, "")
         .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
-        .replace(/^#+\s*/gm, "")
+        .replace(/^#{1,6}\s+/gm, "")
         .trim();
       const monthPath = path.split("/").slice(0, -1).join("/");
       const media: LocalMedia[] = [];
@@ -67,6 +68,8 @@ export default function Home() {
   const [month, setMonth] = useState("全部");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [showArchiveTitle, setShowArchiveTitle] = useState(false);
+  const [fontMode, setFontMode] = useState<"sans" | "serif">("sans");
   const [lightbox, setLightbox] = useState<{ items: LocalMedia[]; index: number } | null>(null);
   const urlsRef = useRef<string[]>([]);
 
@@ -95,7 +98,7 @@ export default function Home() {
   const videoCount = useMemo(() => posts.reduce((sum, post) => sum + post.media.filter((m) => m.type === "video").length, 0), [posts]);
 
   return (
-    <main className="app-shell">
+    <main className={`app-shell font-${fontMode}`}>
       <header className="topbar">
         <a className="brand" href="#top" aria-label="浮光微博档案首页"><span className="brand-mark">浮</span><span>浮光微博档案</span></a>
         {posts.length > 0 && <label className="search"><span>⌕</span><input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="搜索这位用户的微博" aria-label="搜索微博" /></label>}
@@ -122,13 +125,19 @@ export default function Home() {
             <div className="stats"><div><strong>{posts.length}</strong><span>条微博</span></div><div><strong>{imageCount}</strong><span>张图片</span></div><div><strong>{videoCount}</strong><span>段视频</span></div></div>
           </section>
 
+          <section className="display-settings" aria-label="显示设置">
+            <strong>显示设置</strong>
+            <label className="switch-option"><input type="checkbox" checked={showArchiveTitle} onChange={(e) => setShowArchiveTitle(e.target.checked)} /><span className="switch" />显示“日期 [用户名] 微博存档”</label>
+            <label className="font-option"><span>微博正文字体</span><select value={fontMode} onChange={(e) => setFontMode(e.target.value as "sans" | "serif")}><option value="sans">无衬线体（默认）</option><option value="serif">衬线体</option></select></label>
+          </section>
+
           <div className="archive-layout">
             <aside className="sidebar"><div className="sidebar-label">时间索引</div><nav>{months.map((item) => <button className={month === item ? "active" : ""} onClick={() => setMonth(item)} key={item}><span>{item === "全部" ? "全部微博" : item.replace("-", " · ")}</span>{item !== "全部" && <small>{posts.filter((p) => p.date.startsWith(item)).length}</small>}</button>)}</nav></aside>
             <section className="feed">
               <div className="feed-heading"><div><span>{month === "全部" ? "全部时光" : month}</span><h2>{filtered.length ? `${filtered.length} 个瞬间` : "没有找到相关微博"}</h2></div><span className="sort">由新到旧 ↓</span></div>
               {filtered.map((post) => <article className="post" key={`${post.id}-${post.time}`}>
                 <div className="date-rail"><strong>{post.date.slice(8)}</strong><span>{post.date.slice(0, 7).replace("-", ".")}</span></div>
-                <div className="post-body"><div className="post-meta"><span>{post.time}</span><i>微博 #{post.id.slice(-6)}</i></div><p>{post.text || "分享图片"}</p>
+                <div className="post-body"><div className="post-meta"><span>{post.time}</span><i>微博 #{post.id.slice(-6)}</i></div>{showArchiveTitle && <div className="archive-title">{post.date} [{name}] 微博存档</div>}<p>{post.text || "分享图片"}</p>
                   {post.media.length > 0 && <div className={`media-grid count-${Math.min(post.media.length, 6)}`}>
                     {post.media.slice(0, 9).map((media, index) => media.type === "video" ? <video key={media.url} src={media.url} controls preload="metadata" /> : <button className="media-button" key={media.url} onClick={() => setLightbox({ items: post.media.filter((m) => m.type === "image"), index: post.media.filter((m) => m.type === "image").findIndex((m) => m.url === media.url) })}><img src={media.url} alt={`${name} 于 ${post.date} 发布的图片 ${index + 1}`} loading="lazy" />{index === 8 && post.media.length > 9 && <span className="more">+{post.media.length - 9}</span>}</button>)}
                   </div>}
