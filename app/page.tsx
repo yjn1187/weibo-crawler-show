@@ -4,6 +4,14 @@ import { ChangeEvent, useEffect, useMemo, useRef, useState } from "react";
 
 type LocalMedia = { url: string; name: string; type: "image" | "video"; liveUrl?: string; liveName?: string };
 type Post = { id: string; date: string; time: string; text: string; media: LocalMedia[] };
+type ThemeName = "paper" | "mist" | "night" | "minimal";
+
+const themes: { id: ThemeName; label: string }[] = [
+  { id: "paper", label: "暖纸" },
+  { id: "mist", label: "雾蓝" },
+  { id: "night", label: "夜墨" },
+  { id: "minimal", label: "清简" },
+];
 
 const imageExt = /\.(jpe?g|png|gif|webp|avif)$/i;
 const videoExt = /\.(mp4|mov|webm|m4v)$/i;
@@ -115,10 +123,20 @@ export default function Home() {
   const [error, setError] = useState("");
   const [showArchiveTitle, setShowArchiveTitle] = useState(false);
   const [fontMode, setFontMode] = useState<"sans" | "serif">("sans");
+  const [theme, setTheme] = useState<ThemeName>("paper");
   const [lightbox, setLightbox] = useState<{ items: LocalMedia[]; index: number } | null>(null);
   const urlsRef = useRef<string[]>([]);
 
   useEffect(() => () => urlsRef.current.forEach(URL.revokeObjectURL), []);
+  useEffect(() => {
+    const saved = window.localStorage.getItem("weibo-archive-theme") as ThemeName | null;
+    if (saved && themes.some((item) => item.id === saved)) setTheme(saved);
+  }, []);
+
+  function chooseTheme(nextTheme: ThemeName) {
+    setTheme(nextTheme);
+    window.localStorage.setItem("weibo-archive-theme", nextTheme);
+  }
 
   async function selectFolder(event: ChangeEvent<HTMLInputElement>) {
     const files = Array.from(event.target.files || []);
@@ -143,7 +161,7 @@ export default function Home() {
   const videoCount = useMemo(() => posts.reduce((sum, post) => sum + post.media.filter((m) => m.type === "video" || m.liveUrl).length, 0), [posts]);
 
   return (
-    <main className={`app-shell font-${fontMode}`}>
+    <main className={`app-shell theme-${theme} font-${fontMode}`}>
       <header className="topbar">
         <a className="brand" href="#top" aria-label="浮光微博档案首页"><span className="brand-mark">浮</span><span>浮光微博档案</span></a>
         {posts.length > 0 && <label className="search"><span>⌕</span><input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="搜索这位用户的微博" aria-label="搜索微博" /></label>}
@@ -173,6 +191,7 @@ export default function Home() {
           <section className="display-settings" aria-label="显示设置">
             <strong>显示设置</strong>
             <label className="switch-option"><input type="checkbox" checked={showArchiveTitle} onChange={(e) => setShowArchiveTitle(e.target.checked)} /><span className="switch" />显示“日期 [用户名] 微博存档”</label>
+            <div className="theme-option"><span>主题</span><div className="theme-picker">{themes.map((item) => <button type="button" key={item.id} className={theme === item.id ? "active" : ""} onClick={() => chooseTheme(item.id)} aria-pressed={theme === item.id}><i className={`theme-dot ${item.id}`} />{item.label}</button>)}</div></div>
             <label className="font-option"><span>微博正文字体</span><select value={fontMode} onChange={(e) => setFontMode(e.target.value as "sans" | "serif")}><option value="sans">无衬线体（默认）</option><option value="serif">衬线体</option></select></label>
           </section>
 
