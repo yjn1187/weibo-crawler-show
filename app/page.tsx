@@ -1,0 +1,145 @@
+"use client";
+
+import { ChangeEvent, useEffect, useMemo, useRef, useState } from "react";
+
+type LocalMedia = { url: string; name: string; type: "image" | "video" };
+type Post = { id: string; date: string; time: string; text: string; media: LocalMedia[] };
+
+const imageExt = /\.(jpe?g|png|gif|webp|avif)$/i;
+const videoExt = /\.(mp4|mov|webm|m4v)$/i;
+
+function parseArchive(files: File[]) {
+  const lookup = new Map<string, File>();
+  files.forEach((file) => {
+    const path = file.webkitRelativePath || file.name;
+    lookup.set(path, file);
+    lookup.set(path.split("/").slice(1).join("/"), file);
+  });
+
+  const mediaUrls: string[] = [];
+  const posts: Post[] = [];
+  const markdownFiles = files.filter((file) => /\d{4}-\d{2}-\d{2}\.md$/i.test(file.name));
+
+  return Promise.all(markdownFiles.map(async (file) => {
+    const path = file.webkitRelativePath || file.name;
+    const date = file.name.replace(/\.md$/i, "");
+    const content = await file.text();
+    const blocks = content.split(/\n---\s*(?:\n|$)/);
+
+    blocks.forEach((block) => {
+      const timeMatch = block.match(/^###\s+(\d{2}:\d{2}:\d{2})/m);
+      if (!timeMatch) return;
+      const id = block.match(/<!--\s*weibo_id:\s*([^\s]+)\s*-->/)?.[1] || `${date}-${timeMatch[1]}`;
+      const refs = [...block.matchAll(/!\[[^\]]*\]\(([^)]+)\)/g)].map((match) => decodeURIComponent(match[1]));
+      const text = block
+        .replace(/^###.*$/m, "")
+        .replace(/<!--.*?-->/gs, "")
+        .replace(/!\[[^\]]*\]\([^)]+\)/g, "")
+        .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+        .replace(/^#+\s*/gm, "")
+        .trim();
+      const monthPath = path.split("/").slice(0, -1).join("/");
+      const media: LocalMedia[] = [];
+
+      refs.forEach((ref) => {
+        const clean = ref.replace(/^\.\//, "");
+        const candidate = lookup.get(`${monthPath}/${clean}`) || lookup.get(`${date.slice(0, 7)}/${clean}`);
+        if (candidate) {
+          const url = URL.createObjectURL(candidate); mediaUrls.push(url);
+          media.push({ url, name: candidate.name, type: videoExt.test(candidate.name) ? "video" : "image" });
+        }
+      });
+
+      files.filter((candidate) => videoExt.test(candidate.name) && candidate.name.includes(id)).forEach((candidate) => {
+        const url = URL.createObjectURL(candidate); mediaUrls.push(url);
+        media.push({ url, name: candidate.name, type: "video" });
+      });
+
+      posts.push({ id, date, time: timeMatch[1], text, media });
+    });
+  })).then(() => ({ posts: posts.sort((a, b) => `${b.date} ${b.time}`.localeCompare(`${a.date} ${a.time}`)), mediaUrls }));
+}
+
+export default function Home() {
+  const [posts, setPosts] = useState<Post[]>([]);
+  const [name, setName] = useState("");
+  const [query, setQuery] = useState("");
+  const [month, setMonth] = useState("全部");
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const [lightbox, setLightbox] = useState<{ items: LocalMedia[]; index: number } | null>(null);
+  const urlsRef = useRef<string[]>([]);
+
+  useEffect(() => () => urlsRef.current.forEach(URL.revokeObjectURL), []);
+
+  async function selectFolder(event: ChangeEvent<HTMLInputElement>) {
+    const files = Array.from(event.target.files || []);
+    if (!files.length) return;
+    setLoading(true); setError("");
+    urlsRef.current.forEach(URL.revokeObjectURL);
+    try {
+      const parsed = await parseArchive(files);
+      urlsRef.current = parsed.mediaUrls;
+      setPosts(parsed.posts);
+      const root = (files[0].webkitRelativePath || "微博存档").split("/")[0];
+      setName(root); setMonth("全部"); setQuery("");
+      if (!parsed.posts.length) setError("没有找到可解析的微博 Markdown 文件，请选择用户名文件夹本身。");
+    } catch {
+      setError("读取文件夹时遇到问题，请确认浏览器已获得文件访问权限。");
+    } finally { setLoading(false); event.target.value = ""; }
+  }
+
+  const months = useMemo(() => ["全部", ...Array.from(new Set(posts.map((post) => post.date.slice(0, 7))))], [posts]);
+  const filtered = useMemo(() => posts.filter((post) => (month === "全部" || post.date.startsWith(month)) && (!query || post.text.toLowerCase().includes(query.toLowerCase()))), [posts, month, query]);
+  const imageCount = useMemo(() => posts.reduce((sum, post) => sum + post.media.filter((m) => m.type === "image").length, 0), [posts]);
+  const videoCount = useMemo(() => posts.reduce((sum, post) => sum + post.media.filter((m) => m.type === "video").length, 0), [posts]);
+
+  return (
+    <main className="app-shell">
+      <header className="topbar">
+        <a className="brand" href="#top" aria-label="浮光微博档案首页"><span className="brand-mark">浮</span><span>浮光微博档案</span></a>
+        {posts.length > 0 && <label className="search"><span>⌕</span><input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="搜索这位用户的微博" aria-label="搜索微博" /></label>}
+        <label className="folder-button compact"><input type="file" multiple onChange={selectFolder} {...({ webkitdirectory: "" } as object)} />更换文件夹</label>
+      </header>
+
+      {posts.length === 0 ? (
+        <section className="welcome" id="top">
+          <div className="welcome-copy">
+            <div className="eyebrow"><span /> 只在你的浏览器中读取</div>
+            <h1>让散落在硬盘里的<br /><em>微博重新发光。</em></h1>
+            <p>选择一个以微博用户名命名的存档文件夹。文字、照片、Live Photo 与视频会被整理成一条安静、顺滑的个人时间线。</p>
+            <label className="folder-button hero-button"><input type="file" multiple onChange={selectFolder} {...({ webkitdirectory: "" } as object)} />{loading ? "正在整理存档…" : "选择微博用户文件夹"}<span>→</span></label>
+            {error && <p className="error" role="alert">{error}</p>}
+            <div className="privacy-note"><span>◉</span><div><strong>你的存档不会离开设备</strong><br />页面直接读取本地文件，不上传、不保存。</div></div>
+          </div>
+          <div className="welcome-art" aria-hidden="true"><div className="sun" /><div className="photo photo-a" /><div className="photo photo-b" /><div className="archive-card"><span>2019 — 2026</span><strong>私人影像志</strong><i>每一帧，都值得被看见</i></div></div>
+        </section>
+      ) : (
+        <div className="archive" id="top">
+          <section className="profile">
+            <div className="avatar">{name.slice(0, 1)}</div>
+            <div className="profile-main"><div className="eyebrow"><span /> 本地微博存档</div><h1>{name}</h1><p>一份由时间与影像编织的个人微博记录</p></div>
+            <div className="stats"><div><strong>{posts.length}</strong><span>条微博</span></div><div><strong>{imageCount}</strong><span>张图片</span></div><div><strong>{videoCount}</strong><span>段视频</span></div></div>
+          </section>
+
+          <div className="archive-layout">
+            <aside className="sidebar"><div className="sidebar-label">时间索引</div><nav>{months.map((item) => <button className={month === item ? "active" : ""} onClick={() => setMonth(item)} key={item}><span>{item === "全部" ? "全部微博" : item.replace("-", " · ")}</span>{item !== "全部" && <small>{posts.filter((p) => p.date.startsWith(item)).length}</small>}</button>)}</nav></aside>
+            <section className="feed">
+              <div className="feed-heading"><div><span>{month === "全部" ? "全部时光" : month}</span><h2>{filtered.length ? `${filtered.length} 个瞬间` : "没有找到相关微博"}</h2></div><span className="sort">由新到旧 ↓</span></div>
+              {filtered.map((post) => <article className="post" key={`${post.id}-${post.time}`}>
+                <div className="date-rail"><strong>{post.date.slice(8)}</strong><span>{post.date.slice(0, 7).replace("-", ".")}</span></div>
+                <div className="post-body"><div className="post-meta"><span>{post.time}</span><i>微博 #{post.id.slice(-6)}</i></div><p>{post.text || "分享图片"}</p>
+                  {post.media.length > 0 && <div className={`media-grid count-${Math.min(post.media.length, 6)}`}>
+                    {post.media.slice(0, 9).map((media, index) => media.type === "video" ? <video key={media.url} src={media.url} controls preload="metadata" /> : <button className="media-button" key={media.url} onClick={() => setLightbox({ items: post.media.filter((m) => m.type === "image"), index: post.media.filter((m) => m.type === "image").findIndex((m) => m.url === media.url) })}><img src={media.url} alt={`${name} 于 ${post.date} 发布的图片 ${index + 1}`} loading="lazy" />{index === 8 && post.media.length > 9 && <span className="more">+{post.media.length - 9}</span>}</button>)}
+                  </div>}
+                </div>
+              </article>)}
+            </section>
+          </div>
+        </div>
+      )}
+
+      {lightbox && <div className="lightbox" role="dialog" aria-modal="true" aria-label="图片查看器" onClick={() => setLightbox(null)}><button className="close" onClick={() => setLightbox(null)} aria-label="关闭">×</button>{lightbox.items.length > 1 && <button className="prev" aria-label="上一张" onClick={(e) => { e.stopPropagation(); setLightbox({ ...lightbox, index: (lightbox.index - 1 + lightbox.items.length) % lightbox.items.length }); }}>←</button>}<img src={lightbox.items[lightbox.index]?.url} alt="微博大图" onClick={(e) => e.stopPropagation()} />{lightbox.items.length > 1 && <button className="next" aria-label="下一张" onClick={(e) => { e.stopPropagation(); setLightbox({ ...lightbox, index: (lightbox.index + 1) % lightbox.items.length }); }}>→</button>}<div className="counter">{lightbox.index + 1} / {lightbox.items.length}</div></div>}
+    </main>
+  );
+}
