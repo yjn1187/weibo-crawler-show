@@ -1,98 +1,64 @@
-# vinext-starter
+# 浮光微博档案
 
-A clean full-stack starter running on
-[vinext](https://github.com/cloudflare/vinext), with optional Cloudflare D1 and
-Drizzle support.
+一个注重图片与阅读体验的本地微博存档浏览器。选择用户名存档文件夹后，即可在网页中按时间线浏览微博文字、图片、视频与 Live Photo。
 
-## Prerequisites
+![浮光微博档案](public/og.png)
 
-- Node.js `>=22.13.0`
+## 特性
 
-## Quick Start
+- 直接读取本地文件夹，存档内容不会上传
+- 按月份浏览、全文搜索和时间倒序展示
+- 自适应图片网格与全屏灯箱
+- 自动配对同编号图片和 Live Photo
+- 本地视频播放
+- 转发内容、`@用户` 和 `#话题#` 富文本展示
+- 暖纸、雾蓝、夜墨、清简四套主题
+- 无衬线体与衬线体切换
+- 桌面端和移动端自适应
+
+## 数据格式与 weibo-crawler
+
+本项目可配合 [weibo-crawler](https://github.com/dataabc/weibo-crawler) 生成的本地存档使用，负责读取其按用户名、月份组织的 Markdown、图片和视频文件。本项目本身不提供微博抓取功能，也不会把本地存档上传到服务器。
+
+请仅处理你有权保存和浏览的内容，并遵守相关平台规则、版权、隐私及所在地法律法规。
+
+典型目录结构：
+
+```text
+微博用户名/
+├── 2026-01/
+│   ├── 2026-01-12.md
+│   ├── img/
+│   ├── 原创微博视频/
+│   └── 原创微博Live Photo视频/
+└── 2025-12/
+```
+
+## 本地运行
+
+需要 Node.js 22.13 或更高版本。
 
 ```bash
 npm install
 npm run dev
+```
+
+打开终端显示的本地地址，然后点击“选择微博用户文件夹”。
+
+允许局域网设备访问：
+
+```bash
+npm run dev -- --hostname 0.0.0.0
+```
+
+同一局域网中的设备可通过 `http://你的局域网IP:端口` 访问。
+
+## 构建
+
+```bash
 npm run build
 ```
 
-This starter does not use `wrangler.jsonc`.
+## 隐私说明
 
-## Included Shape
-
-- edit site code under `app/`
-- `.openai/hosting.json` declares optional Sites D1 and R2 bindings
-- `vite.config.ts` simulates declared bindings for local development
-- `db/schema.ts` starts intentionally empty
-- `examples/d1/` contains an optional D1 example surface
-- `drizzle.config.ts` supports local migration generation when needed
-
-## Workspace Auth Headers
-
-OpenAI workspace sites can read the current user's email from
-`oai-authenticated-user-email`.
-
-SIWC-authenticated workspace sites may also receive
-`oai-authenticated-user-full-name` when the user's SIWC profile has a non-empty
-`name` claim. The full-name value is percent-encoded UTF-8 and is accompanied by
-`oai-authenticated-user-full-name-encoding: percent-encoded-utf-8`.
-
-Treat the full name as optional and fall back to email when it is absent:
-
-```tsx
-import { headers } from "next/headers";
-
-export default async function Home() {
-  const requestHeaders = await headers();
-  const email = requestHeaders.get("oai-authenticated-user-email");
-  const encodedFullName = requestHeaders.get("oai-authenticated-user-full-name");
-  const fullName =
-    encodedFullName &&
-    requestHeaders.get("oai-authenticated-user-full-name-encoding") ===
-      "percent-encoded-utf-8"
-      ? decodeURIComponent(encodedFullName)
-      : null;
-
-  const displayName = fullName ?? email;
-  // ...
-}
-```
-
-## Optional Dispatch-Owned ChatGPT Sign-In
-
-Import the ready-to-use helpers from `app/chatgpt-auth.ts` when the site needs
-optional or required ChatGPT sign-in:
-
-- Use `getChatGPTUser()` for optional signed-in UI.
-- Use `requireChatGPTUser(returnTo)` for server-rendered pages that should send
-  anonymous visitors through Sign in with ChatGPT.
-- Use `chatGPTSignInPath(returnTo)` and `chatGPTSignOutPath(returnTo)` for
-  browser links or actions.
-- Pass a same-origin relative `returnTo` path for the destination after sign-in
-  or sign-out. The helper validates and safely encodes it.
-- Mark protected pages with `export const dynamic = "force-dynamic"` because
-  they depend on per-request identity headers.
-
-Dispatch owns `/signin-with-chatgpt`, `/signout-with-chatgpt`, `/callback`, the
-OAuth cookies, and identity header injection. Do not implement app routes for
-those reserved paths. Routes that do not import and call the helper remain
-anonymous-compatible.
-
-SIWC establishes identity only; it does not prove workspace membership. Use the
-Sites hosting platform's access policy controls for workspace-wide restrictions,
-or enforce explicit server-side membership or allowlist checks.
-
-Use SIWC for account pages, user-specific dashboards, saved records, and write
-actions tied to the current ChatGPT user. Leave public content anonymous.
-
-## Useful Commands
-
-- `npm run dev`: start local development
-- `npm run build`: verify the vinext build output
-- `npm test`: build the starter and verify its rendered loading skeleton
-- `npm run db:generate`: generate Drizzle migrations after schema changes
-
-## Learn More
-
-- [vinext Documentation](https://github.com/cloudflare/vinext)
-- [Drizzle D1 Guide](https://orm.drizzle.team/docs/get-started/d1-new)
+文件夹由浏览器的本地文件 API 读取。除非你自行修改代码，本项目不会将微博文本、图片或视频上传到远程服务。刷新或关闭页面后，需要重新选择文件夹。
