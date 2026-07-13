@@ -1,0 +1,6 @@
+# 每行一个数据目录：类型|显示名称|绝对路径
+# “库”目录下可以包含多位微博用户；“用户”直接指向一位用户的数据目录。
+
+库|主微博库|/absolute/path/to/weibo-library
+库|NAS 备份|/absolute/path/to/another-library
+用户|单独收藏的用户|/absolute/path/to/a-user-folder
